@@ -13,14 +13,7 @@ final class UiSceneVisibilityController {
 
     void tick() {
         for (Player online : scene.onlinePlayers()) {
-            boolean shouldSee = scene.shouldShow(online);
-            boolean isSeeing = scene.isViewerVisible(online);
-            if (shouldSee && !isSeeing) scene.showEntities(online);
-            else if (!shouldSee && isSeeing) scene.hideEntities(online);
-            else if (shouldSee) {
-                scene.syncItemBackfaces(online);
-                scene.syncSideVisibility(online);
-            }
+            scene.syncPlayer(online);
         }
         scene.removeOfflineViewers();
     }

@@ -52,6 +52,7 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
     private final Map<UUID, DragSession> dragging = new LinkedHashMap<>();
     private final Map<UUID, BossBar> debugBossBars = new LinkedHashMap<>();
     private final Map<UUID, UiScreenMode> screenModes = new LinkedHashMap<>();
+    private long tickCount = 0L;
 
     public DisplayUiServiceImpl(HaoHanDisplayUIPlugin plugin) {
         this.plugin = plugin;
@@ -138,6 +139,7 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
     }
 
     public void tick() {
+        tickCount++;
         new ArrayList<>(scenes.values()).forEach(UiScene::tick);
         tickDragging();
         tickScreenModes();
@@ -201,9 +203,9 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
         if (nearest == null) return false;
         boolean handled = nearest.scene().activate(nearest);
         if (nearest.control() instanceof vn.haohan.displayui.api.interaction.UiSlider slider) {
-            dragging.put(player.getUniqueId(), new SliderDragSession(nearest.scene(), slider.id()));
+            dragging.put(player.getUniqueId(), new ViewDragSession(nearest.scene(), slider.id(), UiScene::dragSlider));
         } else if (nearest.control() instanceof vn.haohan.displayui.api.interaction.UiScrollList scroll) {
-            dragging.put(player.getUniqueId(), new ScrollDragSession(nearest.scene(), scroll.id()));
+            dragging.put(player.getUniqueId(), new ViewDragSession(nearest.scene(), scroll.id(), UiScene::dragScroll));
         }
         return handled;
     }
@@ -331,11 +333,13 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
     }
 
     private void tickHoverDescriptions() {
+        if (scenes.isEmpty() && hovered.isEmpty()) return;
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (dragging.containsKey(player.getUniqueId()) || screenModes.containsKey(player.getUniqueId())) continue;
             UiHit hit = nearestHit(player);
             HoverTarget previous = hovered.get(player.getUniqueId());
-            if (hit == null || interactionDescription(hit).equals(Component.empty())) {
+            Component description = hit != null ? interactionDescription(hit) : Component.empty();
+            if (hit == null || description.equals(Component.empty())) {
                 if (previous != null) {
                     player.sendActionBar(Component.empty());
                     hovered.remove(player.getUniqueId());
@@ -343,9 +347,16 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
                 continue;
             }
 
-            HoverTarget current = new HoverTarget(hit.scene().id(), interactionId(hit));
-            player.sendActionBar(interactionDescription(hit));
-            hovered.put(player.getUniqueId(), current);
+            UUID sceneId = hit.scene().id();
+            String buttonId = interactionId(hit);
+            boolean sameTarget = previous != null
+                    && previous.sceneId().equals(sceneId)
+                    && previous.buttonId().equals(buttonId)
+                    && Objects.equals(previous.description(), description);
+            if (!sameTarget || (tickCount - previous.lastSentTick()) >= 20L) {
+                player.sendActionBar(description);
+                hovered.put(player.getUniqueId(), new HoverTarget(sceneId, buttonId, description, tickCount));
+            }
         }
         hovered.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
     }
@@ -379,7 +390,7 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
         return hit.button() != null ? hit.button().description() : hit.control().description();
     }
 
-    private record HoverTarget(UUID sceneId, String buttonId) {}
+    private record HoverTarget(UUID sceneId, String buttonId, Component description, long lastSentTick) {}
 
     private interface DragSession {
         boolean isValid();
@@ -387,75 +398,26 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
         void stop(Player player);
     }
 
-    private static final class SliderDragSession implements DragSession {
-        private static final double POSITION_EPSILON = 0.0001;
-        private static final float ANGLE_EPSILON = 0.01f;
-
-        private final UiScene scene;
-        private final String controlId;
-        private double lastX, lastY, lastZ;
-        private float lastYaw, lastPitch;
-        private boolean hasView;
-
-        private SliderDragSession(UiScene scene, String controlId) {
-            this.scene = scene;
-            this.controlId = controlId;
-        }
-
-        @Override
-        public boolean isValid() {
-            return scene.isValid();
-        }
-
-        @Override
-        public boolean update(Player player) {
-            if (!viewChanged(player)) return true;
-            rememberView(player);
-            return scene.dragSlider(player, controlId);
-        }
-
-        @Override
-        public void stop(Player player) {
-        }
-
-        private boolean viewChanged(Player player) {
-            Location eye = player.getEyeLocation();
-            if (!hasView) return true;
-            return Math.abs(eye.getX() - lastX) > POSITION_EPSILON
-                    || Math.abs(eye.getY() - lastY) > POSITION_EPSILON
-                    || Math.abs(eye.getZ() - lastZ) > POSITION_EPSILON
-                    || angleChanged(eye.getYaw(), lastYaw)
-                    || angleChanged(eye.getPitch(), lastPitch);
-        }
-
-        private void rememberView(Player player) {
-            Location eye = player.getEyeLocation();
-            lastX = eye.getX();
-            lastY = eye.getY();
-            lastZ = eye.getZ();
-            lastYaw = eye.getYaw();
-            lastPitch = eye.getPitch();
-            hasView = true;
-        }
-
-        private static boolean angleChanged(float current, float previous) {
-            return MathUtils.angleDifference(current, previous) > ANGLE_EPSILON;
-        }
+    @FunctionalInterface
+    private interface ViewDragAction {
+        boolean apply(UiScene scene, Player player, String controlId);
     }
 
-    private static final class ScrollDragSession implements DragSession {
+    private static final class ViewDragSession implements DragSession {
         private static final double POSITION_EPSILON = 0.0001;
         private static final float ANGLE_EPSILON = 0.01f;
 
         private final UiScene scene;
         private final String controlId;
+        private final ViewDragAction action;
         private double lastX, lastY, lastZ;
         private float lastYaw, lastPitch;
         private boolean hasView;
 
-        private ScrollDragSession(UiScene scene, String controlId) {
+        private ViewDragSession(UiScene scene, String controlId, ViewDragAction action) {
             this.scene = scene;
             this.controlId = controlId;
+            this.action = action;
         }
 
         @Override
@@ -467,7 +429,7 @@ public final class DisplayUiServiceImpl implements DisplayUiService {
         public boolean update(Player player) {
             if (!viewChanged(player)) return true;
             rememberView(player);
-            return scene.dragScroll(player, controlId);
+            return action.apply(scene, player, controlId);
         }
 
         @Override

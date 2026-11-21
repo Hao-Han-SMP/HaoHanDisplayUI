@@ -95,36 +95,27 @@ final class UiSceneRenderer {
         } else if (node instanceof UiGradientBackgroundNode gradient && display instanceof TextDisplay text) {
             updateTextBackground(text, gradient.colorForDisplayIndex(index));
         } else if (node instanceof TextNode textNode && display instanceof TextDisplay text) {
-            text.text(textNode.text());
-            text.setShadowed(textNode.shadow());
-            text.setSeeThrough(textNode.seeThrough());
-            text.setAlignment(textNode.alignment());
-            text.setLineWidth(textNode.lineWidth());
+            updateTextDisplay(text, textNode.text(), textNode.shadow(), textNode.seeThrough(),
+                    textNode.alignment(), textNode.lineWidth());
         } else if (node instanceof AlignedTextNode textNode && display instanceof TextDisplay text) {
-            text.text(textNode.text());
-            text.setShadowed(textNode.shadow());
-            text.setSeeThrough(textNode.seeThrough());
-            text.setLineWidth(Math.max(1, Math.round(textNode.width() * 20.0f / textNode.fontSize())));
-        } else if ((node instanceof ItemNode || node instanceof UiIconNode)
-                && display instanceof ItemDisplay itemDisplay) {
-            if (node instanceof ItemNode itemNode) {
-                itemDisplay.setItemStack(itemNode.item());
-                itemDisplay.setItemDisplayTransform(itemNode.transform());
-            } else if (node instanceof UiIconNode iconNode) {
-                itemDisplay.setItemStack(iconNode.item());
-                itemDisplay.setItemDisplayTransform(iconNode.transform());
-            }
+            int lineWidth = Math.max(1, Math.round(textNode.width() * 20.0f / textNode.fontSize()));
+            updateTextDisplay(text, textNode.text(), textNode.shadow(), textNode.seeThrough(),
+                    null, lineWidth);
+        } else if (node instanceof ItemNode itemNode && display instanceof ItemDisplay itemDisplay) {
+            updateItemDisplay(itemDisplay, itemNode.item(), itemNode.transform());
+        } else if (node instanceof UiIconNode iconNode && display instanceof ItemDisplay itemDisplay) {
+            updateItemDisplay(itemDisplay, iconNode.item(), iconNode.transform());
         } else if (node instanceof BlockNode block && display instanceof BlockDisplay blockDisplay) {
-            blockDisplay.setBlock(block.block());
+            if (!Objects.equals(blockDisplay.getBlock(), block.block())) {
+                blockDisplay.setBlock(block.block());
+            }
         } else if (node instanceof EntityModelNode model && display instanceof ItemDisplay itemDisplay) {
-            itemDisplay.setItemStack(model.item());
-            itemDisplay.setItemDisplayTransform(model.transform());
+            updateItemDisplay(itemDisplay, model.item(), model.transform());
         } else if (node instanceof MobEntityNode mob && display instanceof ItemDisplay itemDisplay) {
             EntityModelNode model = EntityModelNode.forMob(
                             mob.entityType().name().toLowerCase(), mob.x(), mob.y(), mob.width(), mob.height(), mob.scale())
                     .withYaw(mob.yaw()).withPitch(mob.pitch()).withDoubleSided(mob.doubleSided());
-            itemDisplay.setItemStack(model.item());
-            itemDisplay.setItemDisplayTransform(model.transform());
+            updateItemDisplay(itemDisplay, model.item(), model.transform());
         } else if (node instanceof LineNode line && display instanceof TextDisplay text) {
             updateTextBackground(text, line.color());
         } else if (node instanceof ParallelogramNode shape && display instanceof TextDisplay text) {
@@ -147,6 +138,21 @@ final class UiSceneRenderer {
                 display.setTransformation(transform);
             }
         }
+    }
+
+    private void updateTextDisplay(TextDisplay text, Component content, boolean shadowed,
+                                   boolean seeThrough, TextDisplay.TextAlignment alignment, int lineWidth) {
+        if (!Objects.equals(text.text(), content)) text.text(content);
+        if (text.isShadowed() != shadowed) text.setShadowed(shadowed);
+        if (text.isSeeThrough() != seeThrough) text.setSeeThrough(seeThrough);
+        if (alignment != null && text.getAlignment() != alignment) text.setAlignment(alignment);
+        if (text.getLineWidth() != lineWidth) text.setLineWidth(lineWidth);
+    }
+
+    private void updateItemDisplay(ItemDisplay itemDisplay, org.bukkit.inventory.ItemStack item,
+                                   ItemDisplay.ItemDisplayTransform transform) {
+        if (!Objects.equals(itemDisplay.getItemStack(), item)) itemDisplay.setItemStack(item);
+        if (itemDisplay.getItemDisplayTransform() != transform) itemDisplay.setItemDisplayTransform(transform);
     }
 
     private void updateTextBackground(TextDisplay text, Color color) {

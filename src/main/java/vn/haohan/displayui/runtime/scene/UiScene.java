@@ -112,6 +112,7 @@ public final class UiScene implements UiHandle {
     private final Set<UUID> forcedVisible = new HashSet<>();
     private final Set<UUID> forcedHidden = new HashSet<>();
     private final Set<UUID> visibleViewers = new HashSet<>();
+    private final Map<UUID, Boolean> viewerFrontFacing = new java.util.HashMap<>();
     private final List<UiClickHandler> clickHandlers = new CopyOnWriteArrayList<>();
     private final List<UiControlChangeHandler> controlChangeHandlers = new CopyOnWriteArrayList<>();
     private final UiControlStateStore controlStates = new UiControlStateStore();
@@ -131,6 +132,7 @@ public final class UiScene implements UiHandle {
     private boolean doubleSided;
     private boolean mirrorSide;
     private Interaction interactionEntity;
+    private float[] cachedLocalBounds;
 
     public UiScene(HaoHanDisplayUIPlugin plugin, UUID id, String ownerKey, Location origin,
             UiDocument document, UiOptions options, UiAudience audience,
@@ -165,7 +167,13 @@ public final class UiScene implements UiHandle {
     boolean isViewerVisible(Player player) { return visibleViewers.contains(player.getUniqueId()); }
 
     void removeOfflineViewers() {
-        visibleViewers.removeIf(playerId -> plugin.getServer().getPlayer(playerId) == null);
+        visibleViewers.removeIf(playerId -> {
+            if (plugin.getServer().getPlayer(playerId) == null) {
+                viewerFrontFacing.remove(playerId);
+                return true;
+            }
+            return false;
+        });
     }
 
     boolean canInteract(Player player) { return !removed && shouldShow(player); }
@@ -451,7 +459,12 @@ public final class UiScene implements UiHandle {
     }
 
     public float[] calculateDocumentLocalBounds() {
-        return calculateDocumentLocalBounds(document, controlStates.values());
+        float[] cached = cachedLocalBounds;
+        if (cached == null) {
+            cached = calculateDocumentLocalBounds(document, controlStates.values());
+            cachedLocalBounds = cached;
+        }
+        return cached.clone();
     }
 
     public static float[] calculateDocumentLocalBounds(UiDocument document, java.util.Collection<vn.haohan.displayui.api.interaction.UiControl> controls) {
@@ -883,6 +896,7 @@ public final class UiScene implements UiHandle {
 
     private void updateControlStates(UiDocument next) {
         controlStates.synchronize(next);
+        cachedLocalBounds = null;
     }
 
     private void spawnInteraction() {
@@ -1568,31 +1582,16 @@ public final class UiScene implements UiHandle {
     }
 
     private void applyOpacityToDisplay(Display display, UiNode node, float opacity, byte opacityByte, int displayIndex) {
-        if (display instanceof TextDisplay textDisplay) {
-            if (node instanceof UiBackgroundNode background) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(background.background(), opacity));
-            } else if (node instanceof UiGradientBackgroundNode gradient) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(gradient.colorForDisplayIndex(displayIndex), opacity));
-            } else if (node instanceof UiShapeNode shape) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(shape.colorForDisplayIndex(displayIndex), opacity));
-            } else if (node instanceof LineNode line) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(line.color(), opacity));
-            } else if (node instanceof ParallelogramNode para) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(para.color(), opacity));
-            } else if (node instanceof TriangleNode tri) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(tri.color(), opacity));
-            } else if (node instanceof PolylineNode poly) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(ColorUtils.withOpacity(poly.color(), opacity));
-            } else {
-                textDisplay.setTextOpacity(opacityByte);
+        if (!(display instanceof TextDisplay textDisplay)) return;
+        Color baseColor = resolveNodeColor(node, displayIndex);
+        if (baseColor != null) {
+            if (textDisplay.getTextOpacity() != 0) textDisplay.setTextOpacity((byte) 0);
+            Color nextColor = ColorUtils.withOpacity(baseColor, opacity);
+            if (!Objects.equals(textDisplay.getBackgroundColor(), nextColor)) {
+                textDisplay.setBackgroundColor(nextColor);
             }
+        } else if (textDisplay.getTextOpacity() != opacityByte) {
+            textDisplay.setTextOpacity(opacityByte);
         }
     }
 
@@ -1619,32 +1618,27 @@ public final class UiScene implements UiHandle {
     }
 
     private void resetDisplayOpacity(Display display, UiNode node, int displayIndex) {
-        if (display instanceof TextDisplay textDisplay) {
-            if (node instanceof UiBackgroundNode background) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(background.background());
-            } else if (node instanceof UiGradientBackgroundNode gradient) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(gradient.colorForDisplayIndex(displayIndex));
-            } else if (node instanceof UiShapeNode shape) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(shape.colorForDisplayIndex(displayIndex));
-            } else if (node instanceof LineNode line) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(line.color());
-            } else if (node instanceof ParallelogramNode para) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(para.color());
-            } else if (node instanceof TriangleNode tri) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(tri.color());
-            } else if (node instanceof PolylineNode poly) {
-                textDisplay.setTextOpacity((byte) 0);
-                textDisplay.setBackgroundColor(poly.color());
-            } else {
-                textDisplay.setTextOpacity((byte) 255);
+        if (!(display instanceof TextDisplay textDisplay)) return;
+        Color baseColor = resolveNodeColor(node, displayIndex);
+        if (baseColor != null) {
+            if (textDisplay.getTextOpacity() != 0) textDisplay.setTextOpacity((byte) 0);
+            if (!Objects.equals(textDisplay.getBackgroundColor(), baseColor)) {
+                textDisplay.setBackgroundColor(baseColor);
             }
+        } else if (textDisplay.getTextOpacity() != (byte) 255) {
+            textDisplay.setTextOpacity((byte) 255);
         }
+    }
+
+    private static Color resolveNodeColor(UiNode node, int displayIndex) {
+        if (node instanceof UiBackgroundNode background) return background.background();
+        if (node instanceof UiGradientBackgroundNode gradient) return gradient.colorForDisplayIndex(displayIndex);
+        if (node instanceof UiShapeNode shape) return shape.colorForDisplayIndex(displayIndex);
+        if (node instanceof LineNode line) return line.color();
+        if (node instanceof ParallelogramNode para) return para.color();
+        if (node instanceof TriangleNode tri) return tri.color();
+        if (node instanceof PolylineNode poly) return poly.color();
+        return null;
     }
 
     /** Re-evaluates the active frame after a side change without stale client interpolation. */
@@ -1675,6 +1669,7 @@ public final class UiScene implements UiHandle {
     private void syncViewers() {
         World world = origin.getWorld();
         if (world == null || entities.isEmpty()) return;
+        viewerFrontFacing.clear();
         visibleViewers.removeIf(playerId -> {
             Player player = Bukkit.getPlayer(playerId);
             return player == null || player.getWorld() != world;
@@ -1682,7 +1677,7 @@ public final class UiScene implements UiHandle {
         for (Player player : world.getPlayers()) syncPlayer(player);
     }
 
-    private void syncPlayer(Player player) {
+    void syncPlayer(Player player) {
         boolean visible = shouldShow(player);
         boolean alreadyVisible = visibleViewers.contains(player.getUniqueId());
         if (visible && !alreadyVisible) {
@@ -1690,8 +1685,7 @@ public final class UiScene implements UiHandle {
         } else if (!visible && alreadyVisible) {
             hideEntities(player);
         } else if (visible) {
-            if (options.cullItemBackfaces()) syncItemBackfaces(player);
-            syncSideVisibility(player);
+            syncVisibleSideIfChanged(player);
         }
     }
 
@@ -1701,12 +1695,26 @@ public final class UiScene implements UiHandle {
             player.showEntity(plugin, interactionEntity);
         }
         visibleViewers.add(player.getUniqueId());
-        syncItemBackfaces(player);
-        syncSideVisibility(player);
+        boolean front = isFrontFacing(player);
+        viewerFrontFacing.put(player.getUniqueId(), front);
+        if (options.cullItemBackfaces()) syncItemBackfaces(player, front);
+        syncSideVisibility(player, front);
+    }
+
+    void syncVisibleSideIfChanged(Player player) {
+        boolean front = isFrontFacing(player);
+        Boolean previous = viewerFrontFacing.get(player.getUniqueId());
+        if (previous != null && previous == front) return;
+        viewerFrontFacing.put(player.getUniqueId(), front);
+        if (options.cullItemBackfaces()) syncItemBackfaces(player, front);
+        syncSideVisibility(player, front);
     }
 
     void syncSideVisibility(Player player) {
-        boolean front = isFrontFacing(player);
+        syncSideVisibility(player, isFrontFacing(player));
+    }
+
+    private void syncSideVisibility(Player player, boolean front) {
         for (int i = 0; i < nodeEntities.size() && i < document.nodes().size(); i++) {
             List<Display> displays = nodeEntities.get(i);
             UiNode node = document.nodes().get(i);
@@ -1778,8 +1786,11 @@ public final class UiScene implements UiHandle {
     }
 
     void syncItemBackfaces(Player player) {
+        syncItemBackfaces(player, isFrontFacing(player));
+    }
+
+    private void syncItemBackfaces(Player player, boolean frontFacing) {
         if (isTwoSided() || cameraTransform.billboard() != Display.Billboard.FIXED) return;
-        boolean frontFacing = isFrontFacing(player);
         for (int i = 0; i < nodeEntities.size() && i < document.nodes().size(); i++) {
             UiNode node = document.nodes().get(i);
             if (node.doubleSided()) continue;
@@ -1821,6 +1832,7 @@ public final class UiScene implements UiHandle {
             player.hideEntity(plugin, interactionEntity);
         }
         visibleViewers.remove(player.getUniqueId());
+        viewerFrontFacing.remove(player.getUniqueId());
     }
 
     private void clearEntities() {
@@ -1828,6 +1840,7 @@ public final class UiScene implements UiHandle {
         entities.clear();
         nodeEntities.clear();
         visibleViewers.clear();
+        viewerFrontFacing.clear();
         renderedScrollOffsets.clear();
         if (interactionEntity != null && interactionEntity.isValid()) interactionEntity.remove();
         interactionEntity = null;

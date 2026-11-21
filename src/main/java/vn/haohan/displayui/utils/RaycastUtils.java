@@ -26,35 +26,69 @@ public final class RaycastUtils {
     public static Projection project(Vector eye, Vector rayDirection, Vector planeOrigin,
                               Vector planeNormal, float pixelsPerBlock,
                               double maxDistance) {
-        Vector normal = planeNormal.clone().setY(0.0);
-        if (normal.lengthSquared() < 0.0001) return null;
-        normal.normalize();
-        Vector right = new Vector(normal.getZ(), 0.0, -normal.getX());
-        return project(eye, rayDirection, planeOrigin, normal, right,
-                new Vector(0, 1, 0), pixelsPerBlock, maxDistance);
+        double nx = planeNormal.getX();
+        double nz = planeNormal.getZ();
+        double lenSq = nx * nx + nz * nz;
+        if (lenSq < 0.0001) return null;
+        double invLen = 1.0 / Math.sqrt(lenSq);
+        nx *= invLen;
+        nz *= invLen;
+        return projectNormalized(eye, rayDirection, planeOrigin,
+                nx, 0.0, nz,
+                nz, 0.0, -nx,
+                0.0, 1.0, 0.0,
+                pixelsPerBlock, maxDistance);
     }
 
     public static Projection project(Vector eye, Vector rayDirection, Vector planeOrigin,
                               Vector planeNormal, Vector planeRight, Vector planeUp,
                               float pixelsPerBlock, double maxDistance) {
-        Vector normal = planeNormal.clone();
-        Vector right = planeRight.clone();
-        Vector up = planeUp.clone();
-        if (normal.lengthSquared() < 0.0001 || right.lengthSquared() < 0.0001
-                || up.lengthSquared() < 0.0001) return null;
-        normal.normalize();
-        right.normalize();
-        up.normalize();
-        Vector ray = rayDirection.clone().normalize();
-        double denominator = normal.dot(ray);
+        double nLenSq = planeNormal.lengthSquared();
+        double rLenSq = planeRight.lengthSquared();
+        double uLenSq = planeUp.lengthSquared();
+        if (nLenSq < 0.0001 || rLenSq < 0.0001 || uLenSq < 0.0001) return null;
+
+        double invN = 1.0 / Math.sqrt(nLenSq);
+        double invR = 1.0 / Math.sqrt(rLenSq);
+        double invU = 1.0 / Math.sqrt(uLenSq);
+        return projectNormalized(eye, rayDirection, planeOrigin,
+                planeNormal.getX() * invN, planeNormal.getY() * invN, planeNormal.getZ() * invN,
+                planeRight.getX() * invR, planeRight.getY() * invR, planeRight.getZ() * invR,
+                planeUp.getX() * invU, planeUp.getY() * invU, planeUp.getZ() * invU,
+                pixelsPerBlock, maxDistance);
+    }
+
+    private static Projection projectNormalized(Vector eye, Vector rayDirection, Vector planeOrigin,
+                                                double nx, double ny, double nz,
+                                                double rx, double ry, double rz,
+                                                double ux, double uy, double uz,
+                                                float pixelsPerBlock, double maxDistance) {
+        double rayLenSq = rayDirection.lengthSquared();
+        if (rayLenSq == 0.0) return null;
+        double invRay = 1.0 / Math.sqrt(rayLenSq);
+        double dx = rayDirection.getX() * invRay;
+        double dy = rayDirection.getY() * invRay;
+        double dz = rayDirection.getZ() * invRay;
+
+        double denominator = nx * dx + ny * dy + nz * dz;
         if (Math.abs(denominator) < 1.0e-6) return null;
 
-        double distance = normal.dot(planeOrigin.clone().subtract(eye)) / denominator;
+        double ex = eye.getX();
+        double ey = eye.getY();
+        double ez = eye.getZ();
+        double px = planeOrigin.getX();
+        double py = planeOrigin.getY();
+        double pz = planeOrigin.getZ();
+
+        double distance = (nx * (px - ex) + ny * (py - ey) + nz * (pz - ez)) / denominator;
         if (distance <= 0.0 || distance > maxDistance) return null;
 
-        Vector offset = eye.clone().add(ray.multiply(distance)).subtract(planeOrigin);
-        float localX = (float) (offset.dot(right) * pixelsPerBlock);
-        float localY = (float) (-offset.dot(up) * pixelsPerBlock);
+        double ox = ex + dx * distance - px;
+        double oy = ey + dy * distance - py;
+        double oz = ez + dz * distance - pz;
+
+        float localX = (float) ((ox * rx + oy * ry + oz * rz) * pixelsPerBlock);
+        float localY = (float) (-(ox * ux + oy * uy + oz * uz) * pixelsPerBlock);
         return new Projection(localX, localY, distance);
     }
 
