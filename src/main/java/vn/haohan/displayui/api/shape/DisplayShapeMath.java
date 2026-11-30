@@ -80,7 +80,7 @@ public final class DisplayShapeMath {
         }
         Vector3f yAxis = new Vector3f(zAxis).cross(xAxis).normalize();
 
-        Quaternionf rotation = new Quaternionf().lookAlong(new Vector3f(zAxis).mul(-1f), yAxis).conjugate();
+        Quaternionf rotation = new Quaternionf().setFromNormalized(new Matrix3f(xAxis, yAxis, zAxis));
         if (roll != 0.0f) {
             rotation.rotateX(roll);
         }
@@ -123,7 +123,7 @@ public final class DisplayShapeMath {
         float height = p3vec.dot(yAxis);
         float p3Width = p3vec.dot(xAxis);
 
-        Quaternionf rotation = new Quaternionf().lookAlong(new Vector3f(zAxis).mul(-1f), yAxis).conjugate();
+        Quaternionf rotation = new Quaternionf().setFromNormalized(new Matrix3f(xAxis, yAxis, zAxis));
         float shear = (width > 0.001f) ? p3Width / width : 0.0f;
 
         return computeTRSFromInner2D(
@@ -155,7 +155,7 @@ public final class DisplayShapeMath {
         float height = p3vec.dot(yAxis);
         float p3Width = p3vec.dot(xAxis);
 
-        Quaternionf rotation = new Quaternionf().lookAlong(new Vector3f(zAxis).mul(-1f), yAxis).conjugate();
+        Quaternionf rotation = new Quaternionf().setFromNormalized(new Matrix3f(xAxis, yAxis, zAxis));
         float shear = (width > 0.001f) ? p3Width / width : 0.0f;
 
         double w = width;
