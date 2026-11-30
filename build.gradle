@@ -12,7 +12,7 @@ base {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(25)
     }
     withSourcesJar()
 }
@@ -20,17 +20,21 @@ java {
 repositories {
     mavenCentral()
     maven {
+        name = 'purpurmc'
+        url = 'https://repo.purpurmc.org/snapshots'
+    }
+    maven {
         name = 'papermc'
         url = 'https://repo.papermc.io/repository/maven-public/'
     }
 }
 
 dependencies {
-    compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
-    testImplementation 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+    compileOnly 'org.purpurmc.purpur:purpur-api:26.3.build.2661-stable'
+    testImplementation 'org.purpurmc.purpur:purpur-api:26.3.build.2661-stable'
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
-    testImplementation 'org.mockito:mockito-core:5.11.0'
+    testImplementation 'org.mockito:mockito-core:5.18.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
